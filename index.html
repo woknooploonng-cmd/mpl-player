@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>mpL — Музыкальный плеер</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { background:#000; font-family:'Segoe UI',sans-serif; min-height:100vh; display:flex; justify-content:center; align-items:center; padding:16px; }
+        .player {
+            --bg-primary:#0c0c0c; --bg-secondary:#1a1a1a; --bg-controls:#1e1e1e; --bg-playlist:#0a0a0a; --bg-item:#141414;
+            --bg-item-active:#1f1212; --border-color:#2a2a2a; --accent:#ff3b3b; --accent-dim:#ff3b3b30; --accent-glow:#ff3b3b;
+            --text-primary:#fff; --text-secondary:#aaa; --text-muted:#8e8e93; --text-accent:#ffabab;
+            --shadow:rgba(255,59,59,0.4); --scrollbar:#ff3b3b; --cover-bg:#1a1a1a; --cover-border:#ff3b3b30;
+            background:var(--bg-primary); border-radius:48px; padding:24px 20px 28px; width:100%; max-width:520px;
+            border:1px solid var(--border-color); box-shadow:0 25px 45px rgba(0,0,0,0.8); transition:all .3s; position:relative;
+        }
+        .theme-menu-wrapper { position:absolute; top:18px; right:20px; z-index:10; }
+        .theme-toggle { background:var(--bg-secondary); border:1px solid var(--border-color); color:var(--text-secondary); padding:6px 14px 6px 12px; border-radius:30px; font-size:12px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px; transition:.2s; font-family:inherit; }
+        .theme-toggle:hover { background:var(--border-color); }
+        .theme-toggle:active { transform:scale(.96); }
+        .theme-dropdown { position:absolute; top:calc(100% + 8px); right:0; background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:16px; padding:8px; min-width:180px; display:none; box-shadow:0 12px 30px rgba(0,0,0,0.7); backdrop-filter:blur(12px); z-index:20; }
+        .theme-dropdown.open { display:block; }
+        .theme-option { display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:12px; cursor:pointer; transition:.15s; color:var(--text-secondary); font-size:13px; font-weight:500; }
+        .theme-option:hover { background:var(--border-color); }
+        .theme-option.active { background:var(--accent-dim); color:var(--text-primary); }
+        .theme-color-swatch { width:22px; height:22px; border-radius:50%; border:2px solid var(--border-color); flex-shrink:0; transition:.2s; }
+        .theme-option.active .theme-color-swatch { border-color:var(--text-primary); transform:scale(1.1); }
+        .cover-icon { font-size:72px; background:var(--cover-bg); width:110px; height:110px; border-radius:40px; display:flex; align-items:center; justify-content:center; margin:0 auto 20px; border:2px solid var(--cover-border); transition:.3s; box-shadow:0 0 20px var(--accent-dim); user-select:none; }
+        .cover-icon:hover { transform:scale(1.02); }
+        @keyframes coverPop { 0%{transform:scale(.9);opacity:.7} 50%{transform:scale(1.05)} 100%{transform:scale(1);opacity:1} }
+        .cover-icon.pop { animation:coverPop .3s ease forwards; }
+        .song-title { text-align:center; font-size:22px; font-weight:700; color:var(--text-primary); margin-bottom:6px; transition:color .3s; }
+        .song-artist { text-align:center; font-size:14px; color:var(--text-secondary); margin-bottom:24px; transition:color .3s; }
+        .progress-area { margin-bottom:20px; }
+        .progress-bar { width:100%; height:5px; background:var(--border-color); border-radius:10px; cursor:pointer; position:relative; transition:background .3s; }
+        .progress { width:0%; height:100%; background:var(--accent); border-radius:10px; transition:width .05s linear, background .3s; box-shadow:0 0 8px var(--accent-glow); }
+        .time { display:flex; justify-content:space-between; margin-top:8px; color:var(--text-muted); font-size:12px; transition:color .3s; }
+        .visualizer { display:flex; justify-content:center; align-items:center; gap:4px; height:30px; margin-bottom:16px; }
+        .visualizer-bar { width:5px; height:10px; background:var(--accent); border-radius:4px; transition:height .1s ease; opacity:.5; }
+        .visualizer-bar.active { opacity:1; animation:equalize .4s ease infinite alternate; }
+        @keyframes equalize { 0%{height:5px} 100%{height:30px} }
+        .visualizer-bar:nth-child(1){animation-delay:0s}
+        .visualizer-bar:nth-child(2){animation-delay:.05s}
+        .visualizer-bar:nth-child(3){animation-delay:.1s}
+        .visualizer-bar:nth-child(4){animation-delay:.15s}
+        .visualizer-bar:nth-child(5){animation-delay:.2s}
+        .visualizer-bar:nth-child(6){animation-delay:.25s}
+        .visualizer-bar:nth-child(7){animation-delay:.3s}
+        .visualizer-bar:nth-child(8){animation-delay:.35s}
+        .visualizer-bar:nth-child(9){animation-delay:.4s}
+        .visualizer-bar:nth-child(10){animation-delay:.45s}
+        .controls { display:flex; justify-content:center; align-items:center; gap:12px; margin-bottom:16px; }
+        .controls button { background:var(--bg-controls); border:none; width:48px; height:48px; border-radius:60px; font-size:20px; cursor:pointer; transition:.15s; color:#ddd; display:flex; align-items:center; justify-content:center; user-select:none; }
+        .controls button:active { transform:scale(.92); }
+        .controls button.active-mode { background:var(--accent-dim); color:var(--accent); border:1px solid var(--accent); }
+        .controls button.play-btn { width:60px; height:60px; font-size:28px; background:var(--accent); color:#fff; box-shadow:0 6px 18px var(--shadow); }
+        .bottom-controls { display:flex; gap:10px; margin-bottom:16px; align-items:center; }
+        .volume-control { display:flex; align-items:center; gap:8px; background:var(--bg-secondary); padding:6px 12px; border-radius:60px; border:1px solid var(--border-color); flex:1; transition:.3s; }
+        .volume-icon { color:var(--accent); font-size:16px; cursor:pointer; user-select:none; }
+        .volume-slider { flex:1; height:4px; -webkit-appearance:none; appearance:none; background:var(--border-color); border-radius:5px; outline:none; }
+        .volume-slider::-webkit-slider-thumb { -webkit-appearance:none; width:14px; height:14px; background:var(--accent); border-radius:50%; cursor:pointer; box-shadow:0 0 8px var(--accent-glow); }
+        .search-box { background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:60px; padding:6px 12px; display:flex; align-items:center; gap:6px; flex:0 0 120px; transition:.3s; }
+        .search-box input { background:none; border:none; color:var(--text-primary); font-size:12px; outline:none; width:100%; font-family:inherit; }
+        .search-box input::placeholder { color:var(--text-muted); }
+        .search-box .search-icon { color:var(--text-muted); font-size:14px; }
+        .playlist { background:var(--bg-playlist); border-radius:32px; padding:14px 12px; max-height:220px; overflow-y:auto; border:1px solid var(--border-color); transition:.3s; }
+        .playlist-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding:0 4px; flex-wrap:wrap; gap:8px; }
+        .playlist-title { color:var(--accent); font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; transition:color .3s; }
+        .playlist-actions { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+        /* Контейнер для кнопки и инпута */
+        .file-btn-wrapper { position:relative; display:inline-block; }
+        .file-btn-wrapper button { background:var(--bg-controls); border:1px solid var(--border-color); color:var(--text-secondary); padding:4px 10px; border-radius:30px; font-size:12px; cursor:default; font-family:inherit; pointer-events:none; }
+        .file-btn-wrapper input[type="file"] { position:absolute; top:0; left:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+        .playlist-actions button:not(.file-btn-wrapper button) { background:var(--bg-controls); border:1px solid var(--border-color); color:var(--text-secondary); padding:4px 10px; border-radius:30px; font-size:12px; cursor:pointer; transition:.2s; font-family:inherit; }
+        .playlist-actions button:not(.file-btn-wrapper button):hover { background:var(--border-color); }
+        .playlist-actions button.active-mode { background:var(--accent-dim); color:var(--accent); border-color:var(--accent); }
+        .playlist-item { background:var(--bg-item); padding:10px 12px; margin-bottom:6px; border-radius:20px; cursor:pointer; transition:all .3s ease; display:flex; justify-content:space-between; align-items:center; border-left:3px solid transparent; position:relative; }
+        .playlist-item:active { transform:scale(.97); }
+        .playlist-item.active { background:var(--bg-item-active); border-left:4px solid var(--accent); box-shadow:0 2px 12px var(--shadow); }
+        .playlist-item .track-emoji { font-size:16px; margin-right:10px; flex-shrink:0; }
+        .playlist-name { color:var(--text-primary); font-size:13px; font-weight:500; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; transition:color .3s; }
+        .playlist-item .delete-btn { background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:14px; padding:2px 6px; border-radius:10px; transition:.2s; }
+        .playlist-item .delete-btn:hover { background:var(--accent-dim); color:var(--accent); }
+        .playlist-item .track-size { color:var(--text-muted); font-size:9px; margin-right:6px; }
+        .playlist::-webkit-scrollbar { width:4px; }
+        .playlist::-webkit-scrollbar-track { background:var(--bg-controls); border-radius:10px; }
+        .playlist::-webkit-scrollbar-thumb { background:var(--scrollbar); border-radius:10px; }
+        .status { text-align:center; color:var(--text-secondary); font-size:11px; padding:10px 8px 2px; font-weight:500; }
+        .loading { text-align:center; color:var(--text-accent); padding:20px 16px; font-size:13px; font-weight:500; }
+        .big-btn { background:var(--accent); color:white; border:none; padding:16px 32px; border-radius:60px; font-size:18px; font-weight:700; cursor:pointer; transition:.2s; font-family:inherit; width:100%; margin:8px 0; }
+        .big-btn:active { transform:scale(.96); }
+        .big-btn.secondary { background:var(--bg-controls); color:var(--text-secondary); border:1px solid var(--border-color); }
+        .drag-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.85); display:none; align-items:center; justify-content:center; z-index:999; font-size:32px; color:white; backdrop-filter:blur(8px); }
+        .drag-overlay.active { display:flex; }
+        button { background:none; border:none; }
+        @media (max-width:480px) { .player { padding:16px 14px 20px; border-radius:32px; } .controls button { width:40px; height:40px; font-size:16px; } .controls button.play-btn { width:52px; height:52px; font-size:22px; } .search-box { flex:0 0 80px; } .bottom-controls { flex-wrap:wrap; } }
+    </style>
+</head>
+<body>
+
+<div class="player" id="player">
+    <div class="theme-menu-wrapper">
+        <button class="theme-toggle" id="themeToggle">
+            <span class="theme-toggle-icon">🎨</span>
+            <span>Тема</span>
+            <span style="font-size:10px; margin-left:2px;">▼</span>
+        </button>
+        <div class="theme-dropdown" id="themeDropdown">
+            <div class="theme-option active" data-theme="red"><span class="theme-color-swatch" style="background:#ff3b3b;"></span>🔥 Чёрно-красная</div>
+            <div class="theme-option" data-theme="blue"><span class="theme-color-swatch" style="background:#3b8bff;"></span>💎 Сине-белая</div>
+            <div class="theme-option" data-theme="pink"><span class="theme-color-swatch" style="background:#ff5e9e;"></span>🌸 Розово-белая</div>
+            <div class="theme-option" data-theme="green"><span class="theme-color-swatch" style="background:#3bc97a;"></span>🌿 Зелёно-белая</div>
+            <div class="theme-option" data-theme="orange"><span class="theme-color-swatch" style="background:#f29b3b;"></span>🧡 Оранжево-белая</div>
+            <div class="theme-option" data-theme="purple"><span class="theme-color-swatch" style="background:#a855f7;"></span>💜 Фиолетово-белая</div>
+        </div>
+    </div>
+
+    <div class="cover-icon" id="coverIcon">🎧</div>
+
+    <div class="song-info">
+        <div class="song-title" id="songTitle">mpL</div>
+        <div class="song-artist" id="songArtist">музыкальный плеер</div>
+    </div>
+
+    <div class="visualizer" id="visualizer">
+        <div class="visualizer-bar"></div>
+        <div class="visualizer-bar"></div>
+        <div class="visualizer-bar"></div>
+        <div class="visualizer-bar"></div>
+        <div class="visualizer-bar"></div>
+        <div class="visualizer-bar"></div>
+        <div class="visualizer-bar"></div>
+        <div class="visualizer-bar"></div>
+        <div class="visualizer-bar"></div>
+        <div class="visualizer-bar"></div>
+    </div>
+
+    <div class="progress-area">
+        <div class="progress-bar" id="progressBar">
+            <div class="progress" id="progress"></div>
+        </div>
+        <div class="time">
+            <span id="currentTime">0:00</span>
+            <span id="duration">0:00</span>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button id="shuffleBtn" title="Перемешать">🔀</button>
+        <button id="prevBtn">⏮</button>
+        <button id="playBtn" class="play-btn">▶</button>
+        <button id="nextBtn">⏭</button>
+        <button id="loopBtn" title="Повтор">🔁</button>
+    </div>
+
+    <div class="bottom-controls">
+        <div class="volume-control">
+            <span class="volume-icon" id="muteBtn">🔊</span>
+            <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="70">
+        </div>
+        <div class="search-box">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="searchInput" placeholder="Поиск...">
+        </div>
+    </div>
+
+    <div class="playlist">
+        <div class="playlist-header">
+            <div class="playlist-title">◼️ МОЯ МУЗЫКА ◼️</div>
+            <div class="playlist-actions">
+                <!-- НАЛОЖЕННЫЙ ИНПУТ -->
+                <span class="file-btn-wrapper">
+                    <button>📁 Добавить</button>
+                    <input type="file" id="fileInput" accept="audio/*" multiple>
+                </span>
+                <button id="clearBtn" style="color:var(--text-muted);">🗑️</button>
+            </div>
+        </div>
+        <div id="playlistContainer">
+            <div class="loading">🎵 НЕТ ТРЕКОВ<br>👇 НАЖМИТЕ «Добавить»</div>
+        </div>
+    </div>
+    <div class="status" id="status">📀 Нажмите «Добавить» и выберите MP3 файлы</div>
+
+    <div class="drag-overlay" id="dragOverlay">
+        <div style="text-align:center;">
+            <div style="font-size:64px;">📁</div>
+            <div style="margin-top:20px;font-size:24px;">Перетащите MP3 файлы сюда</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ============== mpL — С РАБОТАЮЩЕЙ КНОПКОЙ (НАЛОЖЕННЫЙ ИНПУТ) ==============
+    let tracks = [];
+    let currentTrackIndex = 0;
+    let isPlaying = false;
+    let loopMode = 'none';
+    let shuffleMode = false;
+    let searchQuery = '';
+    let audio = new Audio();
+
+    const player = document.getElementById('player');
+    const coverIcon = document.getElementById('coverIcon');
+    const playBtn = document.getElementById('playBtn');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const loopBtn = document.getElementById('loopBtn');
+    const shuffleBtn = document.getElementById('shuffleBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const muteBtn = document.getElementById('muteBtn');
+    const searchInput = document.getElementById('searchInput');
+    const songTitle = document.getElementById('songTitle');
+    const songArtist = document.getElementById('songArtist');
+    const progressBar = document.getElementById('progressBar');
+    const progress = document.getElementById('progress');
+    const currentTimeSpan = document.getElementById('currentTime');
+    const durationSpan = document.getElementById('duration');
+    const volumeSlider = document.getElementById('volumeSlider');
+    const playlistContainer = document.getElementById('playlistContainer');
+    const statusDiv = document.getElementById('status');
+    const visualizer = document.getElementById('visualizer');
+    const dragOverlay = document.getElementById('dragOverlay');
+    const fileInput = document.getElementById('fileInput');
+
+    const themeToggle = document.getElementById('themeToggle');
+    const themeDropdown = document.getElementById('themeDropdown');
+    const themeOptions = document.querySelectorAll('.theme-option');
+
+    const THEMES = {
+        red: { '--bg-primary': '#0c0c0c','--bg-secondary': '#1a1a1a','--bg-controls': '#1e1e1e','--bg-playlist': '#0a0a0a','--bg-item': '#141414','--bg-item-active': '#1f1212','--border-color': '#2a2a2a','--accent': '#ff3b3b','--accent-dim': '#ff3b3b30','--accent-glow': '#ff3b3b','--text-primary': '#ffffff','--text-secondary': '#aaaaaa','--text-muted': '#8e8e93','--text-accent': '#ffabab','--shadow': 'rgba(255, 59, 59, 0.4)','--scrollbar': '#ff3b3b','--cover-bg': '#1a0f0f','--cover-border': '#ff3b3b50' },
+        blue: { '--bg-primary': '#0c0f1a','--bg-secondary': '#141b2b','--bg-controls': '#1a2340','--bg-playlist': '#080c1a','--bg-item': '#10182a','--bg-item-active': '#162040','--border-color': '#2a3a6a','--accent': '#3b8bff','--accent-dim': '#3b8bff30','--accent-glow': '#3b8bff','--text-primary': '#f0f4ff','--text-secondary': '#b0c4e6','--text-muted': '#7a8fb0','--text-accent': '#a0c0ff','--shadow': 'rgba(59, 139, 255, 0.4)','--scrollbar': '#3b8bff','--cover-bg': '#0f1425','--cover-border': '#3b8bff50' },
+        pink: { '--bg-primary': '#1a0c14','--bg-secondary': '#2a1420','--bg-controls': '#3a1a2a','--bg-playlist': '#140a10','--bg-item': '#20101a','--bg-item-active': '#3a1a2e','--border-color': '#6a2a4a','--accent': '#ff5e9e','--accent-dim': '#ff5e9e30','--accent-glow': '#ff5e9e','--text-primary': '#fff0f4','--text-secondary': '#e6b0c4','--text-muted': '#b07a8f','--text-accent': '#ffa0c0','--shadow': 'rgba(255, 94, 158, 0.4)','--scrollbar': '#ff5e9e','--cover-bg': '#25101a','--cover-border': '#ff5e9e50' },
+        green: { '--bg-primary': '#0c1a0e','--bg-secondary': '#142a18','--bg-controls': '#1a3a1e','--bg-playlist': '#08140a','--bg-item': '#102014','--bg-item-active': '#1a3a22','--border-color': '#2a6a3a','--accent': '#3bc97a','--accent-dim': '#3bc97a30','--accent-glow': '#3bc97a','--text-primary': '#f0fff4','--text-secondary': '#b0e6c0','--text-muted': '#7ab08a','--text-accent': '#a0ffb0','--shadow': 'rgba(59, 201, 122, 0.4)','--scrollbar': '#3bc97a','--cover-bg': '#102015','--cover-border': '#3bc97a50' },
+        orange: { '--bg-primary': '#1a140c','--bg-secondary': '#2a1e14','--bg-controls': '#3a2a1a','--bg-playlist': '#140e0a','--bg-item': '#201810','--bg-item-active': '#3a2a1a','--border-color': '#6a4a2a','--accent': '#f29b3b','--accent-dim': '#f29b3b30','--accent-glow': '#f29b3b','--text-primary': '#fff8f0','--text-secondary': '#e6d0b0','--text-muted': '#b09a7a','--text-accent': '#ffcc80','--shadow': 'rgba(242, 155, 59, 0.4)','--scrollbar': '#f29b3b','--cover-bg': '#251a10','--cover-border': '#f29b3b50' },
+        purple: { '--bg-primary': '#120c1a','--bg-secondary': '#1a142a','--bg-controls': '#2a1a3a','--bg-playlist': '#0e0a14','--bg-item': '#181020','--bg-item-active': '#2a1a3a','--border-color': '#4a2a6a','--accent': '#a855f7','--accent-dim': '#a855f730','--accent-glow': '#a855f7','--text-primary': '#f4f0ff','--text-secondary': '#d0b0e6','--text-muted': '#9a7ab0','--text-accent': '#c8a0ff','--shadow': 'rgba(168, 85, 247, 0.4)','--scrollbar': '#a855f7','--cover-bg': '#1a1025','--cover-border': '#a855f750' }
+    };
+
+    function applyTheme(themeName) {
+        const theme = THEMES[themeName];
+        if (!theme) return;
+        for (const [key, value] of Object.entries(theme)) {
+            player.style.setProperty(key, value);
+        }
+        themeOptions.forEach(opt => opt.classList.toggle('active', opt.dataset.theme === themeName));
+        document.body.style.background = getComputedStyle(player).getPropertyValue('--bg-primary').trim() || '#000000';
+        themeDropdown.classList.remove('open');
+    }
+
+    themeToggle.addEventListener('click', (e) => { e.stopPropagation(); themeDropdown.classList.toggle('open'); });
+    document.addEventListener('click', () => themeDropdown.classList.remove('open'));
+    themeOptions.forEach(opt => opt.addEventListener('click', () => applyTheme(opt.dataset.theme)));
+
+    const TRACK_EMOJIS = ['🎵','🎶','🎧','🎼','🎹','🎸','🎺','🎻','🥁','🎷','🎤','💿','📀','🎚️','🎛️','📻'];
+
+    function getRandomEmoji() { return TRACK_EMOJIS[Math.floor(Math.random() * TRACK_EMOJIS.length)]; }
+
+    function saveTracks() {
+        try {
+            const data = tracks.map(t => ({ 
+                name: t.name, 
+                folder: t.folder || 'Моя музыка', 
+                emoji: t.emoji,
+                fileData: t.fileData || null
+            }));
+            localStorage.setItem('mpl_tracks', JSON.stringify(data));
+        } catch(e) { console.warn(e); }
+    }
+
+    function loadTracksFromStorage() {
+        try {
+            const data = JSON.parse(localStorage.getItem('mpl_tracks') || '[]');
+            return data.map(t => ({ ...t, file: null }));
+        } catch { return []; }
+    }
+
+    function fileToBase64(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = function(e) { resolve(e.target.result); };
+            reader.onerror = function(e) { reject(e); };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    // ============== Обработчик выбора файлов (инпут на кнопке) ==============
+    if (fileInput) {
+        fileInput.addEventListener('change', function(e) {
+            const files = Array.from(e.target.files);
+            if (files.length) {
+                statusDiv.textContent = '📂 Выбрано ' + files.length + ' файлов';
+                addFiles(files);
+            } else {
+                statusDiv.textContent = '⚠️ Файлы не выбраны';
+            }
+            this.value = ''; // сброс
+        });
+    }
+
+    // Функция добавления файлов (та же)
+    async function addFiles(files) {
+        if (!files || !files.length) {
+            statusDiv.textContent = '⚠️ Нет файлов для добавления';
+            return;
+        }
+
+        statusDiv.textContent = `📂 Загружается ${files.length} файлов...`;
+        
+        const newTracks = [];
+        let totalSize = 0;
+        let loaded = 0;
+
+        for (const file of files) {
+            try {
+                if (!file.type.includes('audio') && !file.name.toLowerCase().endsWith('.mp3')) {
+                    continue;
+                }
+                
+                const base64 = await fileToBase64(file);
+                totalSize += file.size;
+                
+                const name = file.name.replace(/\.[^.]+$/, '').replace(/[_-]/g, ' ').trim() || 'Без названия';
+                
+                newTracks.push({
+                    name: name,
+                    folder: 'Моя музыка',
+                    emoji: getRandomEmoji(),
+                    fileData: base64,
+                    file: null
+                });
+                
+                loaded++;
+                if (loaded % 5 === 0 || loaded === files.length) {
+                    statusDiv.textContent = `📂 Загружено ${loaded}/${files.length}...`;
+                }
+            } catch(e) {
+                console.warn('Ошибка чтения файла:', file.name, e);
+            }
+        }
+
+        if (!newTracks.length) {
+            statusDiv.textContent = '⚠️ Не найдено MP3 файлов';
+            buildPlaylist();
+            return;
+        }
+
+        tracks = tracks.concat(newTracks);
+        saveTracks();
+        buildPlaylist();
+        
+        if (tracks.length && !audio.src) {
+            loadTrack(0);
+        }
+        
+        const mb = (totalSize / (1024 * 1024)).toFixed(2);
+        statusDiv.textContent = `✅ Добавлено ${newTracks.length} треков (${mb}MB)`;
+    }
+
+    // ============== Плейлист ==============
+    function buildPlaylist() {
+        const container = playlistContainer;
+        container.innerHTML = '';
+        const filtered = getFilteredTracks();
+
+        if (!filtered.length) {
+            container.innerHTML = tracks.length ? 
+                '<div class="loading">🔍 Ничего не найдено</div>' :
+                `<div class="loading">🎵 НЕТ ТРЕКОВ<br><br>
+                <button class="big-btn" id="bigScanBtn">📁 ВЫБРАТЬ MP3 ФАЙЛЫ</button>
+                <br><br>
+                <span style="font-size:12px;color:var(--text-muted);">Выберите один или несколько MP3 файлов</span>
+                </div>`;
+            
+            const bigScanBtn = document.getElementById('bigScanBtn');
+            if (bigScanBtn) {
+                bigScanBtn.addEventListener('click', function() {
+                    // Для большой кнопки используем тот же трюк: создаём временный инпут
+                    const tmpInput = document.createElement('input');
+                    tmpInput.type = 'file';
+                    tmpInput.accept = 'audio/*';
+                    tmpInput.multiple = true;
+                    tmpInput.style.display = 'none';
+                    tmpInput.onchange = function(e) {
+                        const files = Array.from(e.target.files);
+                        if (files.length) addFiles(files);
+                        this.value = '';
+                        document.body.removeChild(this);
+                    };
+                    document.body.appendChild(tmpInput);
+                    tmpInput.click();
+                });
+            }
+            return;
+        }
+
+        filtered.forEach((track) => {
+            const item = document.createElement('div');
+            const realIdx = tracks.indexOf(track);
+            const isActive = (realIdx === currentTrackIndex);
+            item.className = 'playlist-item' + (isActive ? ' active' : '');
+            const size = track.fileData ? '💾' : '⚠️';
+            item.innerHTML = `
+                <span class="track-emoji">${track.emoji || '🎵'}</span>
+                <span class="playlist-name">${escapeHtml(track.name)}</span>
+                <span class="track-size">${size}</span>
+                <button class="delete-btn" data-idx="${realIdx}">✕</button>
+            `;
+            
+            item.addEventListener('click', function(e) {
+                if (e.target.classList.contains('delete-btn')) return;
+                if (realIdx !== -1) {
+                    currentTrackIndex = realIdx;
+                    loadTrack(currentTrackIndex);
+                    if (!isPlaying) togglePlay();
+                }
+            });
+            
+            const delBtn = item.querySelector('.delete-btn');
+            delBtn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                const idx = parseInt(this.dataset.idx);
+                deleteTrack(idx);
+            });
+            
+            container.appendChild(item);
+        });
+    }
+
+    function getFilteredTracks() {
+        if (!searchQuery) return tracks;
+        return tracks.filter(t => t.name.toLowerCase().includes(searchQuery.toLowerCase()));
+    }
+
+    function deleteTrack(idx) {
+        if (idx < 0 || idx >= tracks.length) return;
+        tracks.splice(idx, 1);
+        if (currentTrackIndex >= tracks.length) currentTrackIndex = Math.max(0, tracks.length - 1);
+        saveTracks();
+        buildPlaylist();
+        if (tracks.length) {
+            loadTrack(currentTrackIndex);
+        } else {
+            audio.src = '';
+            songTitle.textContent = 'mpL';
+            songArtist.textContent = 'музыкальный плеер';
+            coverIcon.textContent = '🎧';
+            statusDiv.textContent = '🗑️ Все треки удалены';
+        }
+    }
+
+    function clearAll() {
+        if (!tracks.length) return;
+        if (confirm('Удалить все треки?')) {
+            tracks = [];
+            currentTrackIndex = 0;
+            saveTracks();
+            buildPlaylist();
+            audio.src = '';
+            songTitle.textContent = 'mpL';
+            songArtist.textContent = 'музыкальный плеер';
+            coverIcon.textContent = '🎧';
+            statusDiv.textContent = '🗑️ Все треки удалены';
+        }
+    }
+
+    // ============== Аудио ==============
+    function loadTrack(index) {
+        if (!tracks.length || index < 0 || index >= tracks.length) return;
+        
+        if (audio.src) {
+            audio.pause();
+            audio.src = '';
+        }
+        
+        currentTrackIndex = index;
+        const track = tracks[currentTrackIndex];
+        
+        if (!track.fileData) {
+            statusDiv.textContent = '⚠️ Данные трека не найдены';
+            return;
+        }
+        
+        try {
+            audio.src = track.fileData;
+            songTitle.textContent = track.name;
+            songArtist.textContent = track.folder || 'Моя музыка';
+            coverIcon.textContent = track.emoji || getRandomEmoji();
+            coverIcon.classList.remove('pop');
+            void coverIcon.offsetWidth;
+            coverIcon.classList.add('pop');
+            
+            buildPlaylist();
+            progress.style.width = '0%';
+            currentTimeSpan.textContent = '0:00';
+            durationSpan.textContent = '0:00';
+            statusDiv.textContent = `▶️ ${track.name}`;
+            
+            if (isPlaying) {
+                audio.play().catch(function(e) {
+                    console.warn(e);
+                    isPlaying = false;
+                    updatePlayButton();
+                });
+            }
+        } catch(e) {
+            console.warn('Ошибка загрузки трека:', e);
+            statusDiv.textContent = '⚠️ Ошибка загрузки трека';
+        }
+    }
+
+    function updatePlayButton() {
+        if (isPlaying) {
+            playBtn.textContent = '⏸';
+            playBtn.style.background = '#ff3b3b';
+            playBtn.style.color = 'white';
+        } else {
+            playBtn.textContent = '▶';
+            playBtn.style.background = '#1e1e1e';
+            playBtn.style.color = '#dddddd';
+        }
+    }
+
+    function togglePlay() {
+        if (!tracks.length) {
+            statusDiv.textContent = '🎵 Добавьте музыку';
+            return;
+        }
+        if (!tracks[currentTrackIndex].fileData) {
+            statusDiv.textContent = '⚠️ Данные трека не найдены';
+            return;
+        }
+        if (isPlaying) {
+            audio.pause();
+            isPlaying = false;
+        } else {
+            audio.play().catch(function(e) {
+                console.warn(e);
+                statusDiv.textContent = '⚠️ Ошибка воспроизведения';
+            });
+            isPlaying = true;
+        }
+        updatePlayButton();
+        updateVisualizer(isPlaying);
+    }
+
+    function nextTrack() {
+        if (!tracks.length) return;
+        if (shuffleMode) {
+            let newIdx;
+            do {
+                newIdx = Math.floor(Math.random() * tracks.length);
+            } while (newIdx === currentTrackIndex && tracks.length > 1);
+            currentTrackIndex = newIdx;
+        } else {
+            currentTrackIndex = (currentTrackIndex + 1) % tracks.length;
+        }
+        loadTrack(currentTrackIndex);
+        if (isPlaying) {
+            audio.play().catch(function(e) { console.log(e); });
+        }
+    }
+
+    function prevTrack() {
+        if (!tracks.length) return;
+        if (audio.currentTime > 3) {
+            audio.currentTime = 0;
+            return;
+        }
+        if (shuffleMode) {
+            let newIdx;
+            do {
+                newIdx = Math.floor(Math.random() * tracks.length);
+            } while (newIdx === currentTrackIndex && tracks.length > 1);
+            currentTrackIndex = newIdx;
+        } else {
+            currentTrackIndex = (currentTrackIndex - 1 + tracks.length) % tracks.length;
+        }
+        loadTrack(currentTrackIndex);
+        if (isPlaying) {
+            audio.play().catch(function(e) { console.log(e); });
+        }
+    }
+
+    function onTrackEnd() {
+        if (loopMode === 'one') {
+            audio.currentTime = 0;
+            audio.play();
+            return;
+        }
+        if (loopMode === 'all') {
+            nextTrack();
+            return;
+        }
+        if (currentTrackIndex < tracks.length - 1) {
+            nextTrack();
+        } else {
+            isPlaying = false;
+            updatePlayButton();
+            updateVisualizer(false);
+            statusDiv.textContent = '⏹️ Воспроизведение завершено';
+        }
+    }
+
+    // ============== Эквалайзер ==============
+    function updateVisualizer(active) {
+        const bars = visualizer.querySelectorAll('.visualizer-bar');
+        bars.forEach(function(bar) {
+            if (active) {
+                bar.classList.add('active');
+                bar.style.height = (5 + Math.random() * 25) + 'px';
+            } else {
+                bar.classList.remove('active');
+                bar.style.height = '10px';
+            }
+        });
+    }
+
+    let visualizerInterval = null;
+    
+    function startVisualizer() {
+        if (visualizerInterval) clearInterval(visualizerInterval);
+        visualizerInterval = setInterval(function() {
+            if (isPlaying && audio.src) {
+                const bars = visualizer.querySelectorAll('.visualizer-bar');
+                bars.forEach(function(bar) {
+                    if (bar.classList.contains('active')) {
+                        bar.style.height = (5 + Math.random() * 25) + 'px';
+                    }
+                });
+            }
+        }, 150);
+    }
+    startVisualizer();
+
+    // ============== Обработчики ==============
+    function formatTime(seconds) {
+        if (isNaN(seconds) || seconds === Infinity) return '0:00';
+        const mins = Math.floor(seconds / 60);
+        const secs = Math.floor(seconds % 60);
+        return mins + ':' + (secs < 10 ? '0' + secs : secs);
+    }
+
+    function updateProgress() {
+        if (audio.duration && !isNaN(audio.duration)) {
+            progress.style.width = (audio.currentTime / audio.duration * 100) + '%';
+            currentTimeSpan.textContent = formatTime(audio.currentTime);
+            durationSpan.textContent = formatTime(audio.duration);
+        }
+    }
+
+    function setProgress(e) {
+        if (!audio.duration) return;
+        const rect = progressBar.getBoundingClientRect();
+        const x = Math.min(Math.max(e.clientX - rect.left, 0), rect.width);
+        audio.currentTime = (x / rect.width) * audio.duration;
+    }
+
+    function setVolume() {
+        audio.volume = volumeSlider.value / 100;
+        if (audio.volume === 0) {
+            muteBtn.textContent = '🔇';
+        } else {
+            muteBtn.textContent = '🔊';
+        }
+    }
+
+    function toggleMute() {
+        if (audio.volume > 0) {
+            audio.volume = 0;
+            volumeSlider.value = 0;
+            muteBtn.textContent = '🔇';
+        } else {
+            audio.volume = 0.7;
+            volumeSlider.value = 70;
+            muteBtn.textContent = '🔊';
+        }
+    }
+
+    function toggleLoop() {
+        const modes = ['none', 'one', 'all'];
+        const current = modes.indexOf(loopMode);
+        loopMode = modes[(current + 1) % modes.length];
+        loopBtn.textContent = loopMode === 'none' ? '🔁' : (loopMode === 'one' ? '🔂' : '🔁');
+        loopBtn.classList.toggle('active-mode', loopMode !== 'none');
+        const msgs = {
+            'none': '➡️ Обычное воспроизведение',
+            'one': '🔂 Повтор трека',
+            'all': '🔁 Повтор плейлиста'
+        };
+        statusDiv.textContent = msgs[loopMode] || msgs['none'];
+    }
+
+    function toggleShuffle() {
+        shuffleMode = !shuffleMode;
+        shuffleBtn.classList.toggle('active-mode', shuffleMode);
+        statusDiv.textContent = shuffleMode ? '🔀 Перемешивание включено' : '➡️ Перемешивание выключено';
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return String(str).replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&amp;';
+            if (m === '<') return '&lt;';
+            if (m === '>') return '&gt;';
+            return m;
+        });
+    }
+
+    // ============== События ==============
+    playBtn.addEventListener('click', togglePlay);
+    prevBtn.addEventListener('click', prevTrack);
+    nextBtn.addEventListener('click', nextTrack);
+    loopBtn.addEventListener('click', toggleLoop);
+    shuffleBtn.addEventListener('click', toggleShuffle);
+    clearBtn.addEventListener('click', clearAll);
+    progressBar.addEventListener('click', setProgress);
+    volumeSlider.addEventListener('input', setVolume);
+    muteBtn.addEventListener('click', toggleMute);
+    searchInput.addEventListener('input', function() {
+        searchQuery = this.value;
+        buildPlaylist();
+    });
+
+    audio.addEventListener('timeupdate', updateProgress);
+    audio.addEventListener('ended', onTrackEnd);
+    audio.addEventListener('loadedmetadata', function() {
+        durationSpan.textContent = formatTime(audio.duration);
+    });
+    audio.addEventListener('play', function() {
+        isPlaying = true;
+        updatePlayButton();
+        updateVisualizer(true);
+    });
+    audio.addEventListener('pause', function() {
+        isPlaying = false;
+        updatePlayButton();
+        updateVisualizer(false);
+    });
+
+    // ============== Инициализация ==============
+    function init() {
+        audio.volume = 0.7;
+        volumeSlider.value = 70;
+        
+        const saved = loadTracksFromStorage();
+        if (saved.length) {
+            tracks = saved;
+            buildPlaylist();
+            statusDiv.textContent = '🎵 Загружено ' + tracks.length + ' треков';
+            if (tracks.length) loadTrack(0);
+        } else {
+            buildPlaylist();
+            statusDiv.textContent = '🎧 Нажмите «Добавить» чтобы добавить музыку';
+        }
+        applyTheme('red');
+    }
+
+    init();
+
+    window.addEventListener('beforeunload', function() {
+        audio.pause();
+        audio.src = '';
+    });
+</script>
+</body>
+</html>
